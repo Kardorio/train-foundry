@@ -1,4 +1,21 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.5.0
+Date: 2026-11-26
+  Features:
+    - Smart Train Combinator categories. A category station appears as its own model and is queued
+      directly, with no resource to pick. Its trains load and unload at the category stations.
+    - Custom templates can be bound to a category, picked in the composer from the categories used
+      by a station on this surface.
+  Bugfixes:
+    - Fixed a periodic freeze while a train waited for fuel, very visible with large mod packs such
+      as Pyanodon.
+    - Accepted fuels window: long fuel names no longer run under the quality checkboxes.
+  Changes:
+    - Accepted fuels window: only lists the fuels of locomotives you can already craft.
+  Compatibility:
+    - Requires Smart Train Combinator 1.11.0 or later.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.4.6
 Date: 2026-11-06
   Compatibility:

@@ -1408,8 +1408,13 @@ local function draft_of(ct)
     id = ct and ct.id or nil,
     name = (ct and ct.name) or "",
     storage = (ct and ct.storage) and true or false,
+    category = nil,
     slots = {},
   }
+  local cat = ct and ct.category
+  if cat then
+    d.category = { tag = cat.tag, name = cat.name, sprite = cat.sprite, kind = cat.kind }
+  end
   for i, s in ipairs((ct and ct.slots) or {}) do
     d.slots[i] = { name = s.name, quality = s.quality, flip = s.flip }
   end
@@ -1752,6 +1757,21 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   end
 end)
 
+script.on_event(defines.events.on_gui_selection_state_changed, function(event)
+  local el = event.element
+  if not (el and el.valid and el.name == "tf-composer-category") then return end
+  if not (names.source == "stc" and stc_template) then return end
+  ensure_storage()
+  local player = game.get_player(event.player_index)
+  local draft = player and composer_draft(player)
+  local cun = player and gui.composer_context(player)
+  local cst = cun and storage.foundries[cun]
+  if not (draft and cst and cst.entity and cst.entity.valid) then return end
+  local c = (draft.cat_choices or {})[el.selected_index - 1]
+  draft.category = c and { tag = c.tag, name = c.name, sprite = c.sprite, kind = c.kind } or nil
+  gui.refresh_composer(player, cst, draft)
+end)
+
 -- Case du COMPOSEUR : le joueur vient de poser ou de retirer un véhicule
 -- (choose-elem-button). C'est l'équivalent du glisser-déposer : clic = picker
 -- filtré, clic avec l'item en main = dépôt direct.
@@ -1816,7 +1836,7 @@ script.on_event(defines.events.on_gui_click, function(event)
     else
       local quality = el.tags.tf_fuel_col
       for _, f in ipairs(builder.unlocked_fuels(st.entity.force,
-          builder.all_loco_fuel_categories())) do
+          builder.unlocked_loco_fuel_categories(st.entity.force))) do
         keys[#keys + 1] = builder.qkey(f.name, quality)
       end
     end
@@ -2130,6 +2150,12 @@ script.on_event(defines.events.on_gui_click, function(event)
         text = { "tf-gui.custom-err-" .. err }, position = st.entity.position })
       return
     end
+    -- A category station already names its goods: nothing to pick.
+    if not t.parameters then
+      enqueue(st, t, nil)
+      gui.refresh_queue(player, st)
+      return
+    end
     -- On connaît le kind (item/fluid) → picker de ressource restreint à ce type.
     gui.open_params(player, st, el.tags.index, t, el.tags.index, m.kind)
   elseif names.source == "stc" and stc_template
@@ -2154,6 +2180,11 @@ script.on_event(defines.events.on_gui_click, function(event)
                  builder.fmt_length(builder.train_length(tmpl.stock)),
                  builder.fmt_length(builder.max_length(st)) },
         position = st.entity.position })
+      return
+    end
+    if not tmpl.parameters then
+      enqueue(st, tmpl, nil)
+      gui.refresh_queue(player, st)
       return
     end
     local shape = stc_template.shape_of(ct)

@@ -286,8 +286,18 @@ stc_template.kind_of = kind_of
 -- builder.spawn / subst_station à la mise en file. SEULE définition de ce nom : il
 -- sert à l'itinéraire ET à l'aperçu du composeur, et ces deux-là doivent être le
 -- même octet pour octet.
+-- A category station carries the category segment in place of the good, and
+-- is never a storage one: STC drops the group segment for it.
+local function good_segment(shape)
+  return shape.category or "[item=parameter-0]"
+end
+
+local function group_of(shape)
+  return shape.category and "" or (shape.group or "")
+end
+
 local function load_station_of(shape)
-  return "[item=parameter-0]" .. (shape.group or "")
+  return good_segment(shape) .. group_of(shape)
     .. "[virtual-signal=stc2-load]"
     .. wagon_run(shape.wagon_type, shape.wagons, shape.wagon_quality)
 end
@@ -301,7 +311,7 @@ stc_template.load_station = load_station_of
 local function schedule_for(shape, prof)
   local n      = shape.wagons
   local wagons = wagon_run(shape.wagon_type, n, shape.wagon_quality)
-  local group  = shape.group or ""
+  local group  = group_of(shape)
   local prefix = tf_prefix()  -- icône TF devant le groupe et les interruptions
 
   local load_station = load_station_of(shape)
@@ -319,12 +329,15 @@ local function schedule_for(shape, prof)
   -- remplace l'icône TF en tête au lieu de rallonger le nom à la fin.
   local group_icon = (#prof.fuels == 0)
     and "[virtual-signal=signal-lightning]" or prefix
-  local group_name = group_icon .. group .. "[item=parameter-0]×" .. n
+  local group_name = group_icon .. group .. good_segment(shape) .. "×" .. n
 
   local unload_name = prefix .. unload_icon() .. "[color=red]unload " .. kind_label(shape.kind)
-    .. (shape.storage and " storage" or "") .. " " .. n .. "[/color]"
-  local unload_station = "[virtual-signal=signal-item-parameter]" .. group
-    .. wagons .. "[virtual-signal=stc2-unload]"
+    .. (shape.storage and " storage" or "") .. (shape.category or "")
+    .. " " .. n .. "[/color]"
+  -- A plain train lets the game resolve the requester from its cargo; a
+  -- category train must reach the stop named after the category itself.
+  local unload_station = (shape.category or "[virtual-signal=signal-item-parameter]")
+    .. group .. wagons .. "[virtual-signal=stc2-unload]"
 
   local records = {
     {
@@ -426,16 +439,19 @@ function stc_template.build(model)
                           quality = model.wagon_quality }
   end
 
+  local category = model.category
   local shape = {
     kind = model.kind, wagon_type = model.wagon_type,
     wagon_quality = model.wagon_quality, wagons = n,
-    group = model.group or "", storage = model.storage,
+    group = model.group or "", storage = (not category) and model.storage,
+    category = category,
   }
 
   -- Nom lisible du template (affiché dans la file / en-cours) : icône(s) wagon +
   -- N + variante. Sans ça, les trains STC apparaissent sans libellé (name nil).
   local tname = wagons .. " ×" .. n
-    .. (model.storage and " [virtual-signal=stc2-storage]" or "")
+    .. (shape.storage and " [virtual-signal=stc2-storage]" or "")
+    .. (category and (" " .. category) or "")
 
   return {
     name        = tname,
@@ -444,8 +460,8 @@ function stc_template.build(model)
     schedules   = { { schedule = schedule_for(shape, fuel_profile(stock)) } },
     -- Déclenche le dialogue de choix de la ressource (même flux que les BP
     -- paramétrés). subst_station remplacera [item=parameter-0] selon le type
-    -- (item ou fluid) du signal choisi.
-    parameters  = { { type = "id", id = "parameter-0" } },
+    -- (item ou fluid) du signal choisi. Une catégorie n'a rien à choisir.
+    parameters  = (not category) and { { type = "id", id = "parameter-0" } } or nil,
     source_kind = "stc",
     created_tick = game.tick,
   }
@@ -456,7 +472,10 @@ end
 -- ---------------------------------------------------------------------------
 -- Un custom persisté (state.custom[i]) a la forme :
 --   { id = <int>, name = "<libre>", storage = <bool>,
+--     category = nil | { tag, name, sprite, kind },
 --     slots = { { name = "<entité>", quality = "<qualité>", flip = <bool> }, ... } }
+-- `category.tag` is the station segment STC rendered, copied byte for byte: it
+-- replaces the good in every station name and cancels the storage marker.
 -- L'ordre des slots va de l'OUEST (tête, côté de la première case du composeur)
 -- vers l'EST. `flip` ne concerne que les locos : true = tournée vers l'est
 -- (contre-sens, loco de queue d'un train à double traction).
@@ -536,13 +555,17 @@ function stc_template.shape_of(custom)
   if n_fuelless > 0 and n_burners > 0 then
     return nil, "mixed-power"
   end
+  local kind = kind_of(wagon_type)
+  local cat = custom.category
+  if cat and cat.kind ~= kind then return nil, "category-kind" end
   return {
-    kind = kind_of(wagon_type),
+    kind = kind,
     wagon_type = wagon_type,
     wagon_quality = wagon_quality,
     wagons = n_wagons,
-    group = group_segment(custom.storage),
-    storage = not not custom.storage,
+    group = cat and "" or group_segment(custom.storage),
+    storage = (not cat) and not not custom.storage,
+    category = cat and cat.tag or nil,
   }
 end
 
@@ -573,6 +596,7 @@ function stc_template.custom_caption(custom, shape)
   parts[#parts + 1] = wagon_run(shape.wagon_type, shape.wagons, shape.wagon_quality)
     .. " ×" .. shape.wagons
   if shape.storage then parts[#parts + 1] = "[virtual-signal=stc2-storage]" end
+  if shape.category then parts[#parts + 1] = shape.category end
   return table.concat(parts, " ")
 end
 
@@ -602,7 +626,7 @@ function stc_template.build_custom(custom)
     stock       = stock,
     horizontal  = true,
     schedules   = { { schedule = schedule_for(shape, fuel_profile(stock)) } },
-    parameters  = { { type = "id", id = "parameter-0" } },
+    parameters  = (not shape.category) and { { type = "id", id = "parameter-0" } } or nil,
     source_kind = "stc",
     -- builder.spawn : respecte l'orientation de chaque véhicule au lieu de
     -- coucher tout le train vers l'ouest (voir la logique flip_east).

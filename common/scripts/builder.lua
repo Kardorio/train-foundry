@@ -402,29 +402,53 @@ local function burns_in(item_proto, cats)
 end
 builder.burns_in = burns_in
 
-local function unlocked_fuels(force, cats)
-  if not next(cats) then return {} end
-  -- Ensemble des items produits par une recette activée de la force.
-  local producible = {}
-  for _, recipe in pairs(force.recipes) do
-    if recipe.enabled then
-      for _, p in pairs(recipe.products) do
-        if p.type == "item" and p.name then producible[p.name] = true end
+-- Walking force.recipes on every production tick froze the game with big
+-- overhauls (thousands of recipes in Pyanodon). The fuel -> recipes index only
+-- depends on prototypes, so caching it is identical on every peer.
+local fuel_recipes_cache = nil
+local function fuel_recipes()
+  if fuel_recipes_cache then return fuel_recipes_cache end
+  local index = {}
+  for rname, recipe in pairs(prototypes.recipe) do
+    for _, p in pairs(recipe.products) do
+      if p.type == "item" and p.name then
+        local it = prototypes.item[p.name]
+        if it and it.fuel_value and it.fuel_value > 0 then
+          local list = index[p.name]
+          if not list then list = {}; index[p.name] = list end
+          list[#list + 1] = rname
+        end
       end
     end
   end
+  fuel_recipes_cache = index
+  return index
+end
+
+local function unlocked_fuels(force, cats)
+  if not next(cats) then return {} end
+  local recipes = force.recipes
   local out = {}
-  for name in pairs(producible) do
+  for name, rnames in pairs(fuel_recipes()) do
     local it = prototypes.item[name]
     -- Les PÉRISSABLES sont exclus : œufs (pentapode, biter) et produits Gleba
     -- (yumako, jellynut, nutrients, bioflux…) sont brûlables mais pourrissent en
     -- soute. Le critère est générique — aucun vrai carburant ne pourrit — donc
     -- valable aussi pour les carburants ajoutés par un mod.
     if burns_in(it, cats) and not is_perishable(it) then
-      out[#out + 1] = { name = name, fuel_value = it.fuel_value }
+      for _, rn in ipairs(rnames) do
+        local r = recipes[rn]
+        if r and r.enabled then
+          out[#out + 1] = { name = name, fuel_value = it.fuel_value }
+          break
+        end
+      end
     end
   end
-  table.sort(out, function(a, b) return a.fuel_value > b.fuel_value end)
+  table.sort(out, function(a, b)
+    if a.fuel_value ~= b.fuel_value then return a.fuel_value > b.fuel_value end
+    return a.name < b.name
+  end)
   return out
 end
 builder.unlocked_fuels = unlocked_fuels
@@ -472,6 +496,43 @@ function builder.all_loco_fuel_categories()
   for _, proto in pairs(prototypes.get_entity_filtered({
       { filter = "type", type = "locomotive" } })) do
     for cat in pairs(loco_fuel_categories(proto.name)) do cats[cat] = true end
+  end
+  return cats
+end
+
+local item_recipes_cache = {}
+local function item_recipes(item_name)
+  local list = item_recipes_cache[item_name]
+  if list then return list end
+  list = {}
+  for rname in pairs(prototypes.get_recipe_filtered({
+      { filter = "has-product-item",
+        elem_filters = { { filter = "name", name = item_name } } } })) do
+    list[#list + 1] = rname
+  end
+  item_recipes_cache[item_name] = list
+  return list
+end
+
+-- Same as all_loco_fuel_categories, restricted to locomotives the force can
+-- already craft: Pyanodon's MK02 locomotive burns only canisters, which
+-- flooded the list long before that locomotive was researched.
+function builder.unlocked_loco_fuel_categories(force)
+  local cats = {}
+  local recipes = force.recipes
+  for _, proto in pairs(prototypes.get_entity_filtered({
+      { filter = "type", type = "locomotive" } })) do
+    local unlocked = false
+    for _, it in ipairs(proto.items_to_place_this or {}) do
+      for _, rn in ipairs(item_recipes(it.name)) do
+        local r = recipes[rn]
+        if r and r.enabled then unlocked = true; break end
+      end
+      if unlocked then break end
+    end
+    if unlocked then
+      for cat in pairs(loco_fuel_categories(proto.name)) do cats[cat] = true end
+    end
   end
   return cats
 end

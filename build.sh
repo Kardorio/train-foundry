@@ -113,10 +113,10 @@ for d in data.get("dependencies", []):
 if variant == "stc":
     # Dépendance OBLIGATOIRE (pas optionnelle) : la variante STC lit les modèles via
     # remote.call vers smart-train-combinator ; sans lui elle n'a aucun sens.
-    # >= 1.8.0 : c'est la version qui écrit la QUALITÉ dans les noms de gares. Les
-    # noms générés ici doivent lui correspondre au byte près (matching des gares et
-    # des interruptions) — avec une 1.7.x, un train de qualité ne trouverait plus sa gare.
-    deps.append("smart-train-combinator >= 1.8.0")
+    # >= 1.11.0 : première version qui expose les CATÉGORIES dans get_models. Avant,
+    # ses gares de catégorie remontaient comme des formes ordinaires et TF générait
+    # un train qui ne trouvait jamais sa gare. (1.8.0 : qualité dans les noms de gares.)
+    deps.append("smart-train-combinator >= 1.11.0")
 data["dependencies"] = deps
 with open(path, "w") as f:
     json.dump(data, f, indent=2, ensure_ascii=False)

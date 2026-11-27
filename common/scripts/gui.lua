@@ -397,6 +397,13 @@ local function digit_sprites(n)
   return out
 end
 
+-- Suffix naming a Smart Train Combinator category: its station segment (marker
+-- + icon, rendered as rich text) and its player-given name when it has one.
+local function category_suffix(tag, name)
+  return { "tf-gui.stc-category-suffix", tag .. ((name and name ~= "") and (" " .. name) or "") }
+end
+gui.category_suffix = category_suffix
+
 -- Mode STC : la source des trains est la liste des « formes » (modèles) que
 -- Smart Train Combinator expose pour la surface, via remote.call. Une tuile par
 -- forme distincte ; le clic met en file en demandant d'abord la ressource. Les
@@ -444,12 +451,17 @@ function gui.refresh_stc_models(player, state, list)
       sigs[#sigs + 1] = { sprite = wsprite, quality = m.wagon_quality }
     end
     for _, d in ipairs(digit_sprites(nw)) do sigs[#sigs + 1] = d end
-    if m.storage and helpers.is_valid_sprite_path("virtual-signal/stc2-storage") then
+    if m.category then
+      if m.category_sprite and helpers.is_valid_sprite_path(m.category_sprite) then
+        sigs[#sigs + 1] = m.category_sprite
+      end
+    elseif m.storage and helpers.is_valid_sprite_path("virtual-signal/stc2-storage") then
       sigs[#sigs + 1] = "virtual-signal/stc2-storage"
     end
 
     local kind_lbl = (m.kind == "fluid") and { "tf-gui.stc-fluid" } or { "tf-gui.stc-solid" }
-    local storage_suffix = m.storage and { "tf-gui.stc-storage-suffix" } or ""
+    local storage_suffix = m.category and category_suffix(m.category, m.category_name)
+      or (m.storage and { "tf-gui.stc-storage-suffix" } or "")
     local tip = { "tf-gui.stc-model-tip", kind_lbl, nw, storage_suffix }
 
     bp_wide_tile(row, sigs, {
@@ -536,7 +548,10 @@ function gui.refresh_custom_models(player, state, list)
         sigs[#sigs + 1] = { sprite = wsprite, quality = shape.wagon_quality }
       end
       for _, d in ipairs(digit_sprites(shape.wagons)) do sigs[#sigs + 1] = d end
-      if shape.storage and helpers.is_valid_sprite_path("virtual-signal/stc2-storage") then
+      local cat_sprite = ct.category and ct.category.sprite
+      if cat_sprite and helpers.is_valid_sprite_path(cat_sprite) then
+        sigs[#sigs + 1] = cat_sprite
+      elseif shape.storage and helpers.is_valid_sprite_path("virtual-signal/stc2-storage") then
         sigs[#sigs + 1] = "virtual-signal/stc2-storage"
       end
     else
@@ -1634,7 +1649,7 @@ function gui.refresh_fuel_pref(scroll, state)
 
   local force = state.entity and state.entity.valid and state.entity.force
   if not force then return end
-  local fuels = builder.unlocked_fuels(force, builder.all_loco_fuel_categories())
+  local fuels = builder.unlocked_fuels(force, builder.unlocked_loco_fuel_categories(force))
   if #fuels == 0 then
     scroll.add({ type = "label", caption = { "tf-gui.fuel-pref-empty" } })
     return
@@ -1763,10 +1778,16 @@ function gui.refresh_fuel_pref(scroll, state)
     })
     icon.style.size = 20
     icon.style.right_margin = 6
-    name_cell.add({
+    local fuel_name = proto and proto.localised_name or f.name
+    local lbl = name_cell.add({
       type = "label",
-      caption = proto and proto.localised_name or f.name,
+      caption = fuel_name,
+      tooltip = fuel_name,
     })
+    -- Some mods ship long item names (Pyanodon's "Fill X canister"): without a
+    -- bound the label runs under the quality checkboxes.
+    lbl.style.maximal_width = name_w - 26
+    lbl.style.single_line = true
 
     for qi, q in ipairs(qualities) do
       local cb = qual_cell(row).add({
@@ -1857,6 +1878,29 @@ function gui.composer_name(player)
   return (field and field.valid) and field.text or ""
 end
 
+-- Distinct categories STC exposes on the foundry's surface, plus `current` when
+-- it is no longer among them (renamed icon, deleted category): the player must
+-- see it to replace it.
+function gui.category_choices(state, current)
+  local out, seen = {}, {}
+  if remote.interfaces["smart-train-combinator"] then
+    local models = remote.call("smart-train-combinator", "get_models",
+      state.entity.surface.index) or {}
+    for _, m in ipairs(models) do
+      if m.category and not seen[m.category] then
+        seen[m.category] = true
+        out[#out + 1] = { tag = m.category, name = m.category_name,
+                          sprite = m.category_sprite, kind = m.kind }
+      end
+    end
+  end
+  if current and current.tag and not seen[current.tag] then
+    out[#out + 1] = { tag = current.tag, name = current.name, sprite = current.sprite,
+                      kind = current.kind, missing = true }
+  end
+  return out
+end
+
 function gui.open_composer(player, state, draft)
   gui.close_composer(player)
 
@@ -1937,6 +1981,31 @@ function gui.open_composer(player, state, draft)
     tooltip = { "tf-gui.composer-storage-tip" },
     state = draft.storage and true or false,
   })
+
+  -- Categories only exist through the stations STC has built: one with no stop
+  -- on this surface needs no train, so get_models is the whole list.
+  draft.cat_choices = gui.category_choices(state, draft.category)
+  local items, selected = { { "tf-gui.composer-category-none" } }, 1
+  for i, c in ipairs(draft.cat_choices) do
+    local kind_lbl = (c.kind == "fluid") and { "tf-gui.stc-fluid" } or { "tf-gui.stc-solid" }
+    local label = c.tag .. ((c.name and c.name ~= "") and (" " .. c.name) or "")
+    items[#items + 1] = c.missing
+      and { "tf-gui.composer-category-missing", label, kind_lbl }
+      or { "tf-gui.composer-category-item", label, kind_lbl }
+    if draft.category and draft.category.tag == c.tag then selected = i + 1 end
+  end
+  local cat_row = inner.add({ type = "flow", direction = "horizontal" })
+  cat_row.style.vertical_align = "center"
+  cat_row.style.top_margin = 6
+  cat_row.add({ type = "label", caption = { "tf-gui.composer-category" },
+                tooltip = { "tf-gui.composer-category-tip" } })
+  local dd = cat_row.add({
+    type = "drop-down", name = "tf-composer-category",
+    items = items, selected_index = selected,
+    tooltip = { "tf-gui.composer-category-tip" },
+  })
+  dd.style.left_margin = 8
+  dd.style.horizontally_stretchable = true
 
   -- Aperçu du nom de gare de CHARGEMENT : c'est le contrat avec Smart Train
   -- Combinator (matching byte-à-byte), donc le joueur doit pouvoir le comparer
@@ -2066,6 +2135,10 @@ function gui.refresh_composer(player, state, draft)
     end
   end
 
+  -- A category station never carries the storage marker.
+  local storage_cb = inner["tf-composer-status"]["tf-composer-storage"]
+  storage_cb.enabled = draft.category == nil
+
   -- Bandeau d'état : forme déduite (kind + N) et occupation de la fonderie.
   local shape, err = stc_template.shape_of(draft)
   local shape_lbl = inner["tf-composer-status"]["tf-composer-shape"]
@@ -2088,7 +2161,9 @@ function gui.refresh_composer(player, state, draft)
   -- montre le paramètre par le signal « item paramétré », comme le fait le jeu
   -- dans un blueprint paramétré (le tag [item=parameter-0] ne s'afficherait pas).
   local station = inner["tf-composer-station"]
-  if shape then
+  if shape and shape.category then
+    station.caption = { "tf-gui.composer-station", stc_template.load_station(shape) }
+  elseif shape then
     local placeholder = helpers.is_valid_sprite_path("virtual-signal/signal-item-parameter")
       and "[virtual-signal=signal-item-parameter]" or "?"
     local preview = stc_template.load_station(shape)
