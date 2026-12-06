@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.5.1
+Date: 2026-12-06
+  Bugfixes:
+    - Fluid trains: the unload interrupt targeted a station named with the item parameter signal
+      instead of the fluid parameter signal, so fluid wagons never went to unload. Existing trains
+      are fixed automatically when the save is loaded.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.5.0
 Date: 2026-11-26
   Features:

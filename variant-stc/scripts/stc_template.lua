@@ -334,9 +334,12 @@ local function schedule_for(shape, prof)
   local unload_name = prefix .. unload_icon() .. "[color=red]unload " .. kind_label(shape.kind)
     .. (shape.storage and " storage" or "") .. (shape.category or "")
     .. " " .. n .. "[/color]"
-  -- A plain train lets the game resolve the requester from its cargo; a
-  -- category train must reach the stop named after the category itself.
-  local unload_station = (shape.category or "[virtual-signal=signal-item-parameter]")
+  -- A plain train lets the game resolve the requester from its cargo (signal
+  -- contenu du kind : item pour un wagon, fluide pour une citerne) ; a category
+  -- train must reach the stop named after the category itself.
+  local content_signal = (shape.kind == "fluid") and "signal-fluid-parameter"
+                                                 or "signal-item-parameter"
+  local unload_station = (shape.category or ("[virtual-signal=" .. content_signal .. "]"))
     .. group .. wagons .. "[virtual-signal=stc2-unload]"
 
   local records = {
@@ -400,8 +403,8 @@ local function schedule_for(shape, prof)
     inside_interrupt = true,
   }
 
-  -- Déchargement : plein → gare de décharge (le jeu résout signal-item-parameter
-  -- selon le contenu du wagon), repartir une fois vide.
+  -- Déchargement : plein → gare de décharge (le jeu résout le signal contenu
+  -- item/fluide selon le chargement du wagon), repartir une fois vide.
   interrupts[#interrupts + 1] = {
     name = unload_name,
     conditions = { { type = "full", compare_type = "and" } },

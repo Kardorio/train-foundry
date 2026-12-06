@@ -21,6 +21,9 @@
 #   « Changes »). Le code étant commun à ~95 %, une version doit désigner un état
 #   du repo, pas d'un paquet : sinon retrouver le commit derrière un rapport de bug
 #   demande une table de correspondance entre deux compteurs qui divergent.
+#   Exception : un correctif propre à UNE variante peut ne bumper qu'elle seule (ex.
+#   1.5.1 STC, la BP restant en 1.5.0, non livrée). Le correctif commun suivant
+#   réaligne les deux sur le numéro le plus haut + 1 (1.5.2).
 #
 # Usage :
 #   ./build.sh package            # 2 zips : bp + stc (Factorio 2.1)
