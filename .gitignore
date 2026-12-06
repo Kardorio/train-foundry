@@ -7,7 +7,5 @@
 # Sortie de build.sh
 /dist/
 
-# Notes de développement internes (mémo Claude)
-
 # Outils de dev locaux (non shippés, allowlist build.sh)
 /check-lua.sh
